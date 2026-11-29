@@ -14,6 +14,7 @@ import (
 
 	"github.com/araddon/dateparse"
 	"github.com/belphemur/CBZOptimizer/v2/internal/manga"
+	"github.com/belphemur/CBZOptimizer/v2/internal/pdf"
 	"github.com/belphemur/CBZOptimizer/v2/internal/utils/errs"
 	"github.com/mholt/archives"
 	"github.com/rs/zerolog/log"
@@ -149,6 +150,11 @@ func IsAlreadyConverted(ctx context.Context, filePath string) (converted bool, e
 // extension swapped for format conversion). When false, OriginalName stays
 // empty and the sequential %04d naming convention is used instead.
 func ExtractChapter(ctx context.Context, filePath string, keepFilenames bool) (*manga.Chapter, error) {
+	// PDFs are not archives: render their pages to images instead.
+	if pdf.IsPDF(filePath) {
+		return ExtractPDFChapter(ctx, filePath, pdf.DefaultDPI)
+	}
+
 	log.Debug().Str("file_path", filePath).Msg("Extracting chapter to disk")
 
 	// Create temp directory for extraction
@@ -325,6 +331,63 @@ func ExtractChapter(ctx context.Context, filePath string, keepFilenames bool) (*
 		Int("pages_extracted", len(chapter.Pages)).
 		Bool("is_converted", chapter.IsConverted).
 		Msg("Chapter extraction completed")
+
+	return chapter, nil
+}
+
+// ExtractPDFChapter turns every page of a PDF into an image in a temp
+// directory and returns a Chapter whose PageFile entries point at them, ready
+// for the regular conversion pipeline. Scanned pages keep their embedded
+// image (.jpg/.png); other pages are rendered to PNG at dpi. A dpi <= 0
+// selects pdf.DefaultDPI.
+//
+// PDFs carry no original page filenames, so PageFile.OriginalName is left
+// empty and the sequential %04d naming is always used for the output.
+func ExtractPDFChapter(ctx context.Context, filePath string, dpi int) (*manga.Chapter, error) {
+	log.Debug().Str("file_path", filePath).Int("dpi", dpi).Msg("Extracting PDF pages to disk")
+
+	tempDir, err := os.MkdirTemp("", "cbzoptimizer-*")
+	if err != nil {
+		return nil, fmt.Errorf("failed to create temp directory: %w", err)
+	}
+
+	inputDir := filepath.Join(tempDir, "input")
+	if err := os.MkdirAll(inputDir, 0755); err != nil {
+		_ = os.RemoveAll(tempDir)
+		return nil, fmt.Errorf("failed to create input directory: %w", err)
+	}
+
+	rendered, err := pdf.ExtractPages(ctx, filePath, inputDir, dpi)
+	if err != nil {
+		_ = os.RemoveAll(tempDir)
+		return nil, fmt.Errorf("failed to render PDF: %w", err)
+	}
+
+	chapter := &manga.Chapter{
+		FilePath: filePath,
+		TempDir:  tempDir,
+	}
+	for i, renderedPath := range rendered {
+		// Rename to the same sequential scheme used for archive pages so
+		// downstream code sees identical layouts regardless of the source.
+		pageIndex := uint16(i)
+		ext := strings.ToLower(filepath.Ext(renderedPath))
+		outputPath := filepath.Join(inputDir, fmt.Sprintf("%04d%s", pageIndex, ext))
+		if err := os.Rename(renderedPath, outputPath); err != nil {
+			_ = os.RemoveAll(tempDir)
+			return nil, fmt.Errorf("failed to rename rendered page %s: %w", renderedPath, err)
+		}
+		chapter.Pages = append(chapter.Pages, &manga.PageFile{
+			Index:     pageIndex,
+			Extension: ext,
+			FilePath:  outputPath,
+		})
+	}
+
+	log.Debug().
+		Str("file_path", filePath).
+		Int("pages_extracted", len(chapter.Pages)).
+		Msg("PDF page extraction completed")
 
 	return chapter, nil
 }

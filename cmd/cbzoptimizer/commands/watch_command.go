@@ -32,8 +32,8 @@ func init() {
 	}
 	command := &cobra.Command{
 		Use:   "watch [folder]",
-		Short: "Watch a folder for new CBZ/CBR files",
-		Long:  "Watch a folder for new CBZ/CBR files.\nIt will watch a folder for new CBZ/CBR files and optimize them.",
+		Short: "Watch a folder for new CBZ/CBR/PDF files",
+		Long:  "Watch a folder for new CBZ/CBR/PDF files.\nIt will watch a folder for new CBZ/CBR/PDF files and optimize them.\nPDF pages are extracted (embedded scans) or rendered (requires poppler-utils) and PDFs always produce a CBZ.",
 		RunE:  WatchCommand,
 		Args:  cobra.ExactArgs(1),
 	}
@@ -41,7 +41,7 @@ func init() {
 	// Setup common flags (format, quality, override, split, timeout) with viper binding
 	setupCommonFlags(command, &converterType, 85, true, false, true)
 
-	command.Flags().Bool("backfill", false, "Optimize CBZ/CBR files that already exist in the watched folder at startup, before watching for new changes")
+	command.Flags().Bool("backfill", false, "Optimize CBZ/CBR/PDF files that already exist in the watched folder at startup, before watching for new changes")
 	_ = viper.BindPFlag("backfill", command.Flags().Lookup("backfill"))
 
 	AddCommand(command)
@@ -68,6 +68,11 @@ func WatchCommand(_ *cobra.Command, args []string) error {
 	keepFilenames := viper.GetBool("keep-filenames")
 
 	timeout := viper.GetDuration("timeout")
+
+	pdfDpi := viper.GetInt("pdf-dpi")
+	if err := validatePDFDpi(pdfDpi); err != nil {
+		return err
+	}
 
 	backfill := viper.GetBool("backfill")
 
@@ -102,6 +107,7 @@ func WatchCommand(_ *cobra.Command, args []string) error {
 		Split:            split,
 		KeepFilenames:    keepFilenames,
 		Timeout:          timeout,
+		PDFDpi:           pdfDpi,
 	})
 	defer queue.Stop()
 
@@ -226,7 +232,7 @@ func shouldProcessWatchEvent(event fsnotify.Event) bool {
 
 func isComicArchive(path string) bool {
 	filename := strings.ToLower(path)
-	return strings.HasSuffix(filename, ".cbz") || strings.HasSuffix(filename, ".cbr")
+	return strings.HasSuffix(filename, ".cbz") || strings.HasSuffix(filename, ".cbr") || strings.HasSuffix(filename, ".pdf")
 }
 
 // eventDebouncer coalesces bursts of fsnotify events targeting the same path

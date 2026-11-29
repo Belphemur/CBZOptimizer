@@ -24,6 +24,8 @@ func TestIsComicArchive(t *testing.T) {
 		{"cbz lowercase", "/a/b/chapter.cbz", true},
 		{"cbr lowercase", "/a/b/chapter.cbr", true},
 		{"cbz uppercase", "/a/b/chapter.CBZ", true},
+		{"pdf lowercase", "/a/b/chapter.pdf", true},
+		{"pdf uppercase", "/a/b/chapter.PDF", true},
 		{"other extension", "/a/b/chapter.zip", false},
 		{"no extension", "/a/b/chapter", false},
 	}
