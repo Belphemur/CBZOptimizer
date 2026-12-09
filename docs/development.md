@@ -27,7 +27,8 @@ golangci-lint run
 
 ## Important behavior
 
-- Input supports CBZ and CBR.
+- Input supports CBZ, CBR and PDF (PDF needs `pdftoppm` from poppler-utils; PDF tests skip when it is missing).
 - Output is always CBZ.
-- `--override` replaces source CBZ files and removes source CBR files after successful conversion.
+- `--override` replaces source CBZ files and removes source CBR/PDF files after successful conversion.
+- Full-page scanned PDF pages keep their embedded JPEG/PNG; other pages are rendered to PNG at `--pdf-dpi` (default 150). Pages then go through the normal conversion pipeline.
 - Watch mode performs recursive directory monitoring.

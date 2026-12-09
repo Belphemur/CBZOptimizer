@@ -2,7 +2,7 @@
 
 CBZOptimizer is a Go-based tool designed to optimize CBZ (Comic Book Zip) and CBR (Comic Book RAR) files by converting images to a specified format and quality. This tool is useful for reducing the size of comic book archives while maintaining acceptable image quality.
 
-**Note**: CBR files are supported as input but are always converted to CBZ format for output.
+**Note**: CBR and PDF files are supported as input but are always converted to CBZ format for output.
 
 ## Features
 
@@ -10,8 +10,9 @@ CBZOptimizer is a Go-based tool designed to optimize CBZ (Comic Book Zip) and CB
 - Support for multiple archive formats including CBZ and CBR (CBR files are converted to CBZ format).
 - Adjust the quality of the converted images.
 - Process multiple chapters in parallel.
-- Option to override the original files (CBR files are converted to CBZ and original CBR is deleted).
-- Watch a folder for new CBZ/CBR files and optimize them automatically.
+- Convert PDF files to CBZ automatically: scanned pages keep their embedded image, other pages are rendered, and all are optimized like any other page.
+- Option to override the original files (CBR/PDF files are converted to CBZ and the original is deleted).
+- Watch a folder for new CBZ/CBR/PDF files and optimize them automatically.
 - Set time limits for chapter conversion to avoid hanging on problematic files.
 
 ## Installation
@@ -19,6 +20,12 @@ CBZOptimizer is a Go-based tool designed to optimize CBZ (Comic Book Zip) and CB
 ### Download Binary
 
 Download the latest release from [GitHub Releases](https://github.com/belphemur/CBZOptimizer/releases).
+
+### PDF support requirements
+
+Converting PDF files requires [poppler-utils](https://poppler.freedesktop.org/) (`pdftoppm`, `pdfimages`, `pdfinfo`) in your `PATH` (`apt install poppler-utils`, `brew install poppler`, `apk add poppler-utils`). The Docker image already includes it. Without `pdftoppm`, CBZ/CBR files still work and PDFs fail with a clear error message; if only `pdfimages`/`pdfinfo` are missing, every page is rendered instead.
+
+Pages that are a single full-page picture (typical for scanned comics) keep their original embedded image, so no quality is lost before WebP conversion. Any other page (vector art, text, masks, rotated pages, CMYK or JPEG2000/JBIG2/CCITT images) is rendered to PNG at `--pdf-dpi`.
 
 ### Docker
 
@@ -104,14 +111,15 @@ docker run -v /path/to/comics:/comics ghcr.io/belphemur/cbzoptimizer:latest watc
 
 - `--quality`, `-q`: Quality for conversion (0-100). Default is 85.
 - `--parallelism`, `-n`: Number of chapters to convert in parallel. Default is 2. Regardless of this value, the total number of pages converted at the same time (i.e. concurrent `cwebp` processes) is capped to the number of CPU cores, so increasing parallelism spreads that budget across more chapters rather than multiplying resource usage.
-- `--override`, `-o`: Override the original files. For CBZ files, overwrites the original. For CBR files, deletes the original CBR and creates a new CBZ. Default is false.
+- `--override`, `-o`: Override the original files. For CBZ files, overwrites the original. For CBR and PDF files, deletes the original and creates a new CBZ next to it. Without `--override`, PDF/CBR input produces `<name>_converted.cbz` and the original is kept. Default is false.
 - `--split`, `-s`: Split long pages into smaller chunks. Default is false.
 - `--format`, `-f`: Format to convert the images to (currently supports: webp). Default is webp.
   - Can be specified as: `--format webp`, `-f webp`, or `--format=webp`
   - Case-insensitive: `webp`, `WEBP`, and `WebP` are all valid
 - `--keep-filenames`: Preserve each page's original base filename in the output CBZ (with the extension swapped for format conversion) instead of renumbering pages to `0000`, `0001`, ... Default is false. When two source pages share the same base filename, the second one falls back to the indexed form so the output stays a valid zip.
+- `--pdf-dpi`: Resolution used to render PDF pages that cannot be extracted as an embedded image (1-600). Default is 150. Higher values give sharper pages but larger intermediate files and slower conversion. Ignored for CBZ/CBR files.
 - `--timeout`, `-t`: Maximum time allowed for converting a single chapter (e.g., 30s, 5m, 1h). 0 means no timeout. Default is 0.
-- `--backfill`: *(`watch` only)* Optimize CBZ/CBR files that already exist in the watched folder at startup, before watching for new changes. Default is false.
+- `--backfill`: *(`watch` only)* Optimize CBZ/CBR/PDF files that already exist in the watched folder at startup, before watching for new changes. Default is false.
 - `--log`, `-l`: Set log level; can be 'panic', 'fatal', 'error', 'warn', 'info', 'debug', or 'trace'. Default is info.
 
 ## Logging

@@ -1,0 +1,57 @@
+# Builds CBZOptimizer from source (no goreleaser needed), e.g. from Portainer
+# or `docker build -f Dockerfile.source -t cbzoptimizer .`
+# Works with the classic builder too: no BuildKit-only features are used.
+
+FROM golang:1.26-alpine AS build
+WORKDIR /src
+ENV CGO_ENABLED=0
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+RUN go build -buildvcs=false -trimpath -ldflags="-s -w" -o /out/CBZOptimizer ./cmd/cbzoptimizer && \
+    go build -buildvcs=false -trimpath -tags encoder_setup -ldflags="-s -w" -o /out/encoder-setup ./cmd/encoder-setup
+
+
+FROM alpine:latest
+LABEL authors="Belphemur"
+ARG APP_PATH=/usr/local/bin/CBZOptimizer
+ENV USER=abc
+ENV CONFIG_FOLDER=/config
+ENV PUID=99
+# libwebp-tools (cwebp) is installed via apk below into /usr/bin; point go-webpbin
+# at it directly so it doesn't try to download a glibc prebuilt binary.
+ENV VENDOR_PATH=/usr/bin
+
+RUN adduser \
+    -S \
+    -D \
+    -h "${CONFIG_FOLDER}" \
+    -u "${PUID}" \
+    -G users \
+    -s /bin/bash \
+    "${USER}"
+
+COPY --from=build /out/CBZOptimizer ${APP_PATH}
+
+# poppler-utils provides pdftoppm, pdfimages and pdfinfo for PDF input
+RUN apk add --no-cache \
+    bash \
+    ca-certificates \
+    bash-completion \
+    libwebp-tools \
+    poppler-utils && \
+    chmod +x ${APP_PATH} && \
+    ${APP_PATH} completion bash > /etc/bash_completion.d/CBZOptimizer.bash && \
+    mkdir -p "${CONFIG_FOLDER}" && \
+    chown -R "${PUID}":users "${CONFIG_FOLDER}"
+
+COPY --from=build --chown=${PUID}:users /out/encoder-setup /tmp/encoder-setup
+
+USER ${USER}
+
+# Need to run as the user to have the right config folder created
+RUN chmod +x /tmp/encoder-setup && /tmp/encoder-setup
+
+ENTRYPOINT ["/usr/local/bin/CBZOptimizer"]
