@@ -3,6 +3,7 @@ package commands
 import (
 	"fmt"
 
+	"github.com/belphemur/CBZOptimizer/v2/internal/pdf"
 	"github.com/belphemur/CBZOptimizer/v2/pkg/converter/constant"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -51,7 +52,7 @@ func setupQualityFlag(cmd *cobra.Command, defaultValue uint8, bindViper bool) {
 //   - defaultValue: The default override value
 //   - bindViper: If true, binds the flag to viper for configuration file support
 func setupOverrideFlag(cmd *cobra.Command, defaultValue bool, bindViper bool) {
-	cmd.Flags().BoolP("override", "o", defaultValue, "Override the original CBZ/CBR files")
+	cmd.Flags().BoolP("override", "o", defaultValue, "Override the original CBZ/CBR/PDF files")
 	if bindViper {
 		_ = viper.BindPFlag("override", cmd.Flags().Lookup("override"))
 	}
@@ -95,6 +96,26 @@ func setupTimeoutFlag(cmd *cobra.Command, bindViper bool) {
 	}
 }
 
+// setupPDFDpiFlag sets up the pdf-dpi flag for a command.
+//
+// Parameters:
+//   - cmd: The Cobra command to add the pdf-dpi flag to
+//   - bindViper: If true, binds the flag to viper for configuration file support
+func setupPDFDpiFlag(cmd *cobra.Command, bindViper bool) {
+	cmd.Flags().Int("pdf-dpi", pdf.DefaultDPI, "Resolution (DPI) used to render PDF pages that have no single embedded image")
+	if bindViper {
+		_ = viper.BindPFlag("pdf-dpi", cmd.Flags().Lookup("pdf-dpi"))
+	}
+}
+
+// validatePDFDpi checks that dpi is within the supported range.
+func validatePDFDpi(dpi int) error {
+	if dpi < 1 || dpi > pdf.MaxDPI {
+		return fmt.Errorf("invalid pdf-dpi value %d: must be between 1 and %d", dpi, pdf.MaxDPI)
+	}
+	return nil
+}
+
 // setupCommonFlags sets up all common flags for optimize and watch commands.
 //
 // Parameters:
@@ -111,4 +132,5 @@ func setupCommonFlags(cmd *cobra.Command, converterType *constant.ConversionForm
 	setupSplitFlag(cmd, splitDefault, bindViper)
 	setupKeepFilenamesFlag(cmd, false, bindViper)
 	setupTimeoutFlag(cmd, bindViper)
+	setupPDFDpiFlag(cmd, bindViper)
 }
