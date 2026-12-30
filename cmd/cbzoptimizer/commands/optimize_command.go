@@ -19,8 +19,8 @@ var converterType constant.ConversionFormat
 func init() {
 	command := &cobra.Command{
 		Use:   "optimize [folder]",
-		Short: "Optimize all CBZ/CBR files in a folder recursively",
-		Long:  "Optimize all CBZ/CBR files in a folder recursively.\nIt will take all the different pages in the CBZ/CBR files and convert them to the given format.\nThe original CBZ/CBR files will be kept intact depending if you choose to override or not.",
+		Short: "Optimize all CBZ/CBR/PDF files in a folder recursively",
+		Long:  "Optimize all CBZ/CBR/PDF files in a folder recursively.\nIt will take all the different pages in the CBZ/CBR/PDF files and convert them to the given format.\nPDF pages are extracted (embedded scans) or rendered (requires poppler-utils) and PDFs always produce a CBZ.\nThe original files will be kept intact depending if you choose to override or not.",
 		RunE:  ConvertCbzCommand,
 		Args:  cobra.ExactArgs(1),
 	}
@@ -87,6 +87,17 @@ func ConvertCbzCommand(cmd *cobra.Command, args []string) error {
 	}
 	log.Debug().Dur("timeout", timeout).Msg("Timeout parameter parsed")
 
+	pdfDpi, err := cmd.Flags().GetInt("pdf-dpi")
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to parse pdf-dpi flag")
+		return fmt.Errorf("invalid pdf-dpi value")
+	}
+	if err := validatePDFDpi(pdfDpi); err != nil {
+		log.Error().Err(err).Int("pdf_dpi", pdfDpi).Msg("Invalid pdf-dpi value")
+		return err
+	}
+	log.Debug().Int("pdf_dpi", pdfDpi).Msg("PDF DPI parameter validated")
+
 	parallelism, err := cmd.Flags().GetInt("parallelism")
 	if err != nil || parallelism < 1 {
 		log.Error().Err(err).Int("parallelism", parallelism).Msg("Invalid parallelism value")
@@ -136,6 +147,7 @@ func ConvertCbzCommand(cmd *cobra.Command, args []string) error {
 					Split:            split,
 					KeepFilenames:    keepFilenames,
 					Timeout:          timeout,
+					PDFDpi:           pdfDpi,
 				})
 				if err != nil {
 					log.Error().Int("worker_id", workerID).Str("file_path", path).Err(err).Msg("Worker encountered error")
@@ -152,7 +164,7 @@ func ConvertCbzCommand(cmd *cobra.Command, args []string) error {
 	log.Debug().Int("worker_count", parallelism).Msg("All worker goroutines started")
 
 	// Walk the path and send files to the channel
-	log.Debug().Str("search_path", path).Msg("Starting filesystem walk for CBZ/CBR files")
+	log.Debug().Str("search_path", path).Msg("Starting filesystem walk for CBZ/CBR/PDF files")
 	err = filepath.WalkDir(path, func(filePath string, info os.DirEntry, err error) error {
 		if err != nil {
 			log.Error().Str("file_path", filePath).Err(err).Msg("Error during filesystem walk")
@@ -161,8 +173,8 @@ func ConvertCbzCommand(cmd *cobra.Command, args []string) error {
 
 		if !info.IsDir() {
 			fileName := strings.ToLower(info.Name())
-			if strings.HasSuffix(fileName, ".cbz") || strings.HasSuffix(fileName, ".cbr") {
-				log.Debug().Str("file_path", filePath).Str("file_name", fileName).Msg("Found CBZ/CBR file")
+			if strings.HasSuffix(fileName, ".cbz") || strings.HasSuffix(fileName, ".cbr") || strings.HasSuffix(fileName, ".pdf") {
+				log.Debug().Str("file_path", filePath).Str("file_name", fileName).Msg("Found CBZ/CBR/PDF file")
 				fileChan <- filePath
 			}
 		}

@@ -24,7 +24,8 @@ RUN apk add --no-cache \
     bash \
     ca-certificates \
     bash-completion \
-    libwebp-tools && \
+    libwebp-tools \
+    poppler-utils && \
     chmod +x ${APP_PATH} && \
     ${APP_PATH} completion bash > /etc/bash_completion.d/CBZOptimizer.bash && \
     mkdir -p "${CONFIG_FOLDER}" && \

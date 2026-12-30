@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/belphemur/CBZOptimizer/v2/internal/cbz"
+	"github.com/belphemur/CBZOptimizer/v2/internal/manga"
+	"github.com/belphemur/CBZOptimizer/v2/internal/pdf"
 	"github.com/belphemur/CBZOptimizer/v2/pkg/converter"
 	errors2 "github.com/belphemur/CBZOptimizer/v2/pkg/converter/errors"
 	"github.com/rs/zerolog/log"
@@ -27,9 +29,13 @@ type OptimizeOptions struct {
 	// existing behavior is unchanged.
 	KeepFilenames bool
 	Timeout       time.Duration
+	// PDFDpi is the resolution PDF pages are rendered at before conversion.
+	// Zero selects pdf.DefaultDPI. Ignored for non-PDF inputs.
+	PDFDpi int
 }
 
-// Optimize optimizes a CBZ/CBR file using the specified converter.
+// Optimize optimizes a CBZ/CBR/PDF file using the specified converter.
+// PDF inputs are rasterized page by page first, then follow the same pipeline.
 // The new pipeline is disk-first:
 // 1. Fast check if already converted (no extraction)
 // 2. Extract archive to temp directory on disk
@@ -70,7 +76,12 @@ func Optimize(options *OptimizeOptions) error {
 		extractCtx = context.Background()
 	}
 
-	chapter, err := cbz.ExtractChapter(extractCtx, options.Path, options.KeepFilenames)
+	var chapter *manga.Chapter
+	if pdf.IsPDF(options.Path) {
+		chapter, err = cbz.ExtractPDFChapter(extractCtx, options.Path, options.PDFDpi)
+	} else {
+		chapter, err = cbz.ExtractChapter(extractCtx, options.Path, options.KeepFilenames)
+	}
 	if err != nil {
 		log.Error().Str("file", options.Path).Err(err).Msg("Failed to extract chapter")
 		return fmt.Errorf("failed to extract chapter: %w", err)
@@ -124,13 +135,15 @@ func Optimize(options *OptimizeOptions) error {
 	// Step 4: Determine output path
 	outputPath := options.Path
 	originalPath := options.Path
-	isCbrOverride := false
+	// removeSource is set when the source is not a CBZ and --override asks
+	// for it to be replaced by the new CBZ (CBR and PDF inputs).
+	removeSource := false
 
 	if options.Override {
 		pathLower := strings.ToLower(options.Path)
-		if strings.HasSuffix(pathLower, ".cbr") {
+		if strings.HasSuffix(pathLower, ".cbr") || strings.HasSuffix(pathLower, ".pdf") {
 			outputPath = strings.TrimSuffix(options.Path, filepath.Ext(options.Path)) + ".cbz"
-			isCbrOverride = true
+			removeSource = true
 		}
 	} else {
 		pathLower := strings.ToLower(options.Path)
@@ -138,6 +151,8 @@ func Optimize(options *OptimizeOptions) error {
 			outputPath = strings.TrimSuffix(options.Path, ".cbz") + "_converted.cbz"
 		} else if strings.HasSuffix(pathLower, ".cbr") {
 			outputPath = strings.TrimSuffix(options.Path, ".cbr") + "_converted.cbz"
+		} else if strings.HasSuffix(pathLower, ".pdf") {
+			outputPath = strings.TrimSuffix(options.Path, filepath.Ext(options.Path)) + "_converted.cbz"
 		} else {
 			outputPath = options.Path + "_converted.cbz"
 		}
@@ -151,13 +166,13 @@ func Optimize(options *OptimizeOptions) error {
 		return fmt.Errorf("failed to write converted chapter: %w", err)
 	}
 
-	// If overriding a CBR file, delete the original
-	if isCbrOverride {
+	// If overriding a CBR/PDF file, delete the original
+	if removeSource {
 		err = os.Remove(originalPath)
 		if err != nil {
-			log.Warn().Str("file", originalPath).Err(err).Msg("Failed to delete original CBR file")
+			log.Warn().Str("file", originalPath).Err(err).Msg("Failed to delete original file")
 		} else {
-			log.Info().Str("file", originalPath).Msg("Deleted original CBR file")
+			log.Info().Str("file", originalPath).Msg("Deleted original file")
 		}
 	}
 
